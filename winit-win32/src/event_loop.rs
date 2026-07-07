@@ -2243,9 +2243,23 @@ unsafe fn public_window_callback_inner(
                 (old_physical_inner_rect.bottom - old_physical_inner_rect.top) as u32,
             );
 
+            // Windows 11 24H2 applies the suggested rect itself before sending
+            // WM_DPICHANGED when a window is dragged across monitors. The window
+            // size then already matches the new scale factor, and scaling it
+            // again would resize the window on every migration. Detect this by
+            // comparing the current outer size against the suggested rect.
+            // See https://github.com/rust-windowing/winit/issues/4041
+            let system_already_resized = util::WindowArea::Outer
+                .get_rect(window)
+                .map(|cur| {
+                    cur.right - cur.left == suggested_rect.right - suggested_rect.left
+                        && cur.bottom - cur.top == suggested_rect.bottom - suggested_rect.top
+                })
+                .unwrap_or(false);
+
             // `allow_resize` prevents us from re-applying DPI adjustment to the restored size after
             // exiting fullscreen (the restored size is already DPI adjusted).
-            let new_physical_surface_size = match allow_resize {
+            let new_physical_surface_size = match allow_resize && !system_already_resized {
                 // We calculate our own size because the default suggested rect doesn't do a great
                 // job of preserving the window's logical size.
                 true => old_physical_surface_size
